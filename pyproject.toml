@@ -1,0 +1,20 @@
+[project]
+name = "sensor-simulator"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "aiomqtt>=2.5,<3",
+    "fastapi>=0.141.1",
+    "paho-mqtt>=2.1,<2.2",
+    "pydantic>=2",
+    "pyyaml>=6.0.3",
+    "uvicorn[standard]>=0.52.1",
+    "websockets>=17.0.1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+]

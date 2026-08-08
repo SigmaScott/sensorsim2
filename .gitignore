@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+web/static/
+bin/
+.omo/evidence/
+.DS_Store
