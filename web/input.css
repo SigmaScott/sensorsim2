@@ -1,1 +1,33 @@
 @import "tailwindcss";
+
+/* Tailwind v4: scan the whole web/ tree (HTML + JS template strings) for
+   utility classes. */
+@source "../web";
+
+/* Design tokens — the ONLY source of UI colors. HTML and JS must never
+   hardcode hex values; every color below is exposed as a Tailwind utility
+   (e.g. bg-bg, text-ink, border-line, bg-accent, text-muted). */
+@theme {
+  /* layered near-black surfaces */
+  --color-bg: #0b0f14;
+  --color-surface: #121821;
+  --color-surface-2: #1a232e;
+  --color-line: #223040;
+
+  /* accent: teal */
+  --color-accent: #2dd4bf;
+  --color-accent-soft: #0f766e;
+
+  /* text */
+  --color-ink: #e8eef4;
+  --color-muted: #8fa1b3;
+  --color-faint: #5f7183;
+
+  /* status */
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-err: #f87171;
+
+  /* radii */
+  --radius-card: 0.75rem;
+}

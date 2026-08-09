@@ -26,15 +26,18 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import create_router
 from app.config import AppConfig, SensorConfig
 from app.engine import SimulationEngine
 from app.hub import Hub
-from app.mqtt import MQTTManager
+from app.mqtt import MQTTManager, StatusCallback
 from app.store import ConfigStore
 from app.ws import create_ws_router
 
@@ -109,6 +112,61 @@ def _store_delta_watcher(
     return watcher
 
 
+class _DeferredMQTT:
+    """Loop-safe stand-in for :class:`MQTTManager` built before the loop runs.
+
+    aiomqtt's ``Client`` binds asyncio primitives to the loop running at
+    construction time, so the real manager cannot be built while uvicorn
+    imports the app (no loop exists yet). This proxy builds the real manager
+    on first use — inside the lifespan, where the loop is running — and
+    forwards every call. Only the default (no-injection) path uses it; tests
+    keep injecting their fake MQTT manager unchanged.
+    """
+
+    def __init__(
+        self,
+        hostname: str,
+        port: int,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+    ) -> None:
+        self._args = (hostname, port)
+        self._kwargs = {"username": username, "password": password}
+        self._mqtt: MQTTManager | None = None
+        self._subscribers: list[StatusCallback] = []
+
+    def _ensure(self) -> MQTTManager:
+        if self._mqtt is None:
+            self._mqtt = MQTTManager(*self._args, **self._kwargs)
+            for callback in self._subscribers:
+                self._mqtt.subscribe(callback)
+            self._subscribers = []
+        return self._mqtt
+
+    @property
+    def status(self) -> str:
+        return self._mqtt.status if self._mqtt is not None else "disconnected"
+
+    def subscribe(self, callback: StatusCallback) -> None:
+        if self._mqtt is None:
+            self._subscribers.append(callback)
+        else:
+            self._mqtt.subscribe(callback)
+
+    def start(self) -> asyncio.Task[None]:
+        return self._ensure().start()
+
+    async def stop(self) -> None:
+        if self._mqtt is not None:
+            await self._mqtt.stop()
+
+    async def publish(
+        self, topic: str, payload_str: str, qos: int = 0, retain: bool = False
+    ) -> None:
+        await self._ensure().publish(topic, payload_str, qos=qos, retain=retain)
+
+
 def create_app(
     store: ConfigStore | None = None,
     mqtt: MQTTManager | None = None,
@@ -118,11 +176,12 @@ def create_app(
     if store is None:
         store = ConfigStore()
     if mqtt is None:
-        mqtt = MQTTManager(
-            store.config.broker.host,
-            store.config.broker.port,
-            username=store.config.broker.username,
-            password=store.config.broker.password,
+        broker = store.config.broker
+        mqtt = _DeferredMQTT(
+            broker.host,
+            broker.port,
+            username=broker.username,
+            password=broker.password,
         )
     if hub is None:
         hub = Hub()
@@ -143,6 +202,24 @@ def create_app(
     app = FastAPI(title="Sensor Simulator", lifespan=lifespan)
     app.include_router(create_router(store, mqtt))
     app.include_router(create_ws_router(store, engine, mqtt, hub))
+
+    # Static frontend. Paths resolve from the repo root so uvicorn works from
+    # any CWD; the directories are created (not merely required to exist) so
+    # tests that mount the app before scripts/build_css.sh has run keep
+    # working on a fresh clone where web/static is gitignored.
+    web_root = Path(__file__).resolve().parent.parent / "web"
+    web_static = web_root / "static"
+    web_js = web_root / "js"
+    web_static.mkdir(parents=True, exist_ok=True)
+    web_js.mkdir(parents=True, exist_ok=True)
+    app.mount("/static", StaticFiles(directory=web_static), name="static")
+    app.mount("/js", StaticFiles(directory=web_js), name="js")
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        """Serve the dashboard shell."""
+        return FileResponse(web_root / "index.html")
+
     return app
 
 
