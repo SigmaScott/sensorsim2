@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import ssl
 from collections.abc import Callable
 
 import aiomqtt
@@ -38,6 +39,11 @@ class MQTTManager:
         port: The MQTT broker port.
         username: Optional username for broker authentication.
         password: Optional password for broker authentication.
+        tls: When True, connect over TLS with an :class:`ssl.SSLContext` built
+            via ``ssl.create_default_context``; when False (the default),
+            connect over plain TCP with no ``tls_context``.
+        ca_cert: Optional CA certificate file path, passed as ``cafile`` when
+            building the TLS context; only used when ``tls`` is True.
     """
 
     def __init__(
@@ -47,10 +53,22 @@ class MQTTManager:
         *,
         username: str | None = None,
         password: str | None = None,
+        tls: bool = False,
+        ca_cert: str | None = None,
     ) -> None:
-        self._client = aiomqtt.Client(
-            hostname, port, username=username, password=password
-        )
+        client_kwargs: dict[str, object] = {
+            "username": username,
+            "password": password,
+        }
+        if tls:
+            # TLS toggle: build the SSLContext here (loop-independent) and hand
+            # it to aiomqtt so the toggle actually applies to the connection.
+            client_kwargs["tls_context"] = (
+                ssl.create_default_context(cafile=ca_cert)
+                if ca_cert is not None
+                else ssl.create_default_context()
+            )
+        self._client = aiomqtt.Client(hostname, port, **client_kwargs)
         self._subscribers: list[StatusCallback] = []
         self._status = "disconnected"
         self._task: asyncio.Task[None] | None = None

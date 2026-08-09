@@ -130,9 +130,16 @@ class _DeferredMQTT:
         *,
         username: str | None = None,
         password: str | None = None,
+        tls: bool = False,
+        ca_cert: str | None = None,
     ) -> None:
         self._args = (hostname, port)
-        self._kwargs = {"username": username, "password": password}
+        self._kwargs = {
+            "username": username,
+            "password": password,
+            "tls": tls,
+            "ca_cert": ca_cert,
+        }
         self._mqtt: MQTTManager | None = None
         self._subscribers: list[StatusCallback] = []
 
@@ -182,6 +189,8 @@ def create_app(
             broker.port,
             username=broker.username,
             password=broker.password,
+            tls=broker.tls,
+            ca_cert=broker.ca_cert,
         )
     if hub is None:
         hub = Hub()
