@@ -1,0 +1,27 @@
+# Local development MQTT broker for the sensor-simulator.
+#
+# eclipse-mosquitto:2 on port 1883, anonymous (unauthenticated) access — the
+# local dev default only. To point the app at a real broker, edit the MQTT
+# settings in the UI or config.yaml; nothing here needs to change.
+#
+# The container is named `sim-mosq` so the integration suite
+# (tests/test_mqtt.py: test_status_sequence_on_broker_restart) can stop/start
+# the broker it knows as `sim-mosq` to exercise reconnection.
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: sim-mosq
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      # `$$` escapes the compose `$` so mosquitto_sub receives the literal
+      # topic `$SYS/broker/uptime` (published by mosquitto every sys_interval).
+      # mosquitto_sub blocks until the next uptime message, so the timeout
+      # must exceed the default 10s sys_interval.
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/broker/uptime", "-C", "1"]
+      interval: 10s
+      timeout: 15s
+      retries: 5
+      start_period: 10s
