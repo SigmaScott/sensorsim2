@@ -1,8 +1,47 @@
 broker:
-  host: localhost
+  host: 192.168.59.171
   port: 1883
-  username: null
-  password: null
+  username: sensorsim
+  password: sensorsim
   tls: false
   ca_cert: null
-sensors: []
+sensors:
+- id: d06c0727-9cea-46a4-aeaf-1e8cc00bba7b
+  name: Battery Voltage
+  topic: 40999/sensors/battery_voltage
+  interval: 15.0
+  payload_mode: number
+  template: null
+  enabled: true
+  type: slider
+  min: 0.0
+  max: 300.0
+  step: 1.0
+  unit: null
+  value: 300.0
+- id: 70ebd6a9-980c-4605-900a-f53e99f08176
+  name: Shack Temperature
+  topic: 40999/sensors/shack_temp
+  interval: 10.0
+  payload_mode: number
+  template: null
+  enabled: true
+  type: slider
+  min: 0.0
+  max: 100.0
+  step: 1.0
+  unit: null
+  value: 82.0
+- id: 8f27c680-9309-4801-aad2-d0274cdec4ce
+  name: Humidity
+  topic: 40999/sensors/humidity
+  interval: 15.0
+  payload_mode: number
+  template: null
+  enabled: true
+  type: slider
+  min: 0.0
+  max: 100.0
+  step: 1.0
+  unit: null
+  value: 37.0
