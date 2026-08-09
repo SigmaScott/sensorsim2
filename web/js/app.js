@@ -1,13 +1,17 @@
-// Sensor Simulator — frontend scaffold (plan Todo 8).
+// Sensor Simulator — dashboard client (plan Todos 8 + 9).
 //
-// WebSocket client: snapshot-on-connect plus broadcast deltas. No REST fetch,
-// no polling — the server pushes everything. The card renderer is a minimal
-// placeholder (Todo 9 builds real sensor widgets) and the toast + forms are
-// stubbed (Todo 10 fills them out).
+// WebSocket client: snapshot-on-connect plus broadcast deltas. Card rendering
+// lives in widgets.js (renderCard / updateCardValue / removeCard); this module
+// owns the socket, the in-memory state and the event dispatch. Value changes —
+// sensor_state echoes and value-only sensor_updated broadcasts — patch the
+// live card in place; the grid is never re-rendered for a value change. Toasts
+// + modals are stubs (Todo 10 fills them out).
 //
 // Server -> client: snapshot, sensor_state, sensor_added, sensor_updated,
-//   sensor_deleted, mqtt_status, publish_ack, publish_failure.
+//   sensor_deleted, mqtt_status, publish_ack, publish_failure, ping.
 // Client -> server: { type: "set_value", sensor_id, value, request_id }.
+
+import { renderCard, updateCardValue, removeCard, setSendValue } from "./widgets.js";
 
 const PILL = document.getElementById("mqtt-status");
 const GRID = document.getElementById("sensor-grid");
@@ -25,16 +29,6 @@ let socket = null;
 let reconnectDelay = 1000; // starts at 1s, doubles per failed attempt
 let reconnectTimer = null;
 let closed = false;
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  })[ch]);
-}
 
 function setPill(status) {
   const label = STATUS_LABEL[status] ?? STATUS_LABEL.disconnected;
@@ -63,34 +57,40 @@ function showToast(message, kind = "error") {
   setTimeout(() => el.remove(), 5000);
 }
 
-// Placeholder card renderer — Todo 9 replaces this with real widgets.
-function cardHtml(sensor) {
-  const value = sensor.value ?? "—";
-  const unit = sensor.unit
-    ? ` <span class="text-sm font-normal text-muted">${escapeHtml(sensor.unit)}</span>`
-    : "";
-  return `
-    <div class="rounded-card border border-line bg-surface p-4" data-sensor-id="${escapeHtml(sensor.id)}">
-      <div class="flex items-center justify-between gap-2">
-        <span class="truncate text-sm font-medium">${escapeHtml(sensor.name)}</span>
-        <span class="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">${escapeHtml(sensor.type)}</span>
-      </div>
-      <div class="mt-3 text-2xl font-semibold text-ink">${escapeHtml(value)}${unit}</div>
-      <div class="mt-1 truncate text-xs text-faint">${escapeHtml(sensor.topic)}</div>
-    </div>`;
+//: Send a set_value command over the socket; widgets call this via setSendValue.
+function sendSetValue(sensorId, value) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(
+    JSON.stringify({
+      type: "set_value",
+      sensor_id: sensorId,
+      value,
+      request_id: crypto.randomUUID(),
+    }),
+  );
 }
+setSendValue(sendSetValue);
 
 function render() {
   const isEmpty = sensors.length === 0;
   EMPTY.classList.toggle("hidden", !isEmpty);
   GRID.classList.toggle("hidden", isEmpty);
-  GRID.innerHTML = sensors.map(cardHtml).join("");
+  GRID.replaceChildren(...sensors.map(renderCard));
 }
 
 function upsert(sensor) {
   const i = sensors.findIndex((s) => s.id === sensor.id);
   if (i === -1) sensors.push(sensor);
   else sensors[i] = { ...sensors[i], ...sensor };
+}
+
+//: The server broadcasts sensor_updated on EVERY set_value (the store watcher
+//: diffs persisted configs). A diff limited to `value` is a value delta — it
+//: must patch the live card in place, not re-render the grid.
+function onlyValueDiffers(prev, next) {
+  const a = { ...prev, value: undefined };
+  const b = { ...next, value: undefined };
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function handleMessage(msg) {
@@ -103,24 +103,37 @@ function handleMessage(msg) {
       render();
       break;
     case "sensor_state": {
-      // Full sensor object (set_value path) or {sensor_id, value} delta.
+      // The server echoes the FULL sensor after set_value; the {sensor_id,
+      // value} delta form is handled identically. Either way the live card is
+      // patched in place — never a grid re-render on a value change.
+      const id = msg.sensor?.id ?? msg.sensor_id;
+      const value = msg.sensor?.value ?? msg.value;
       if (msg.sensor) {
         upsert(msg.sensor);
-      } else if (msg.sensor_id && msg.value !== undefined) {
-        const i = sensors.findIndex((s) => s.id === msg.sensor_id);
-        if (i !== -1) sensors[i] = { ...sensors[i], value: msg.value };
+      } else if (id && value !== undefined) {
+        const i = sensors.findIndex((s) => s.id === id);
+        if (i !== -1) sensors[i] = { ...sensors[i], value };
       }
-      render();
+      if (id && value !== undefined) updateCardValue(id, value);
       break;
     }
     case "sensor_added":
-    case "sensor_updated":
       if (msg.sensor) upsert(msg.sensor);
       render();
       break;
+    case "sensor_updated":
+      if (msg.sensor) {
+        const i = sensors.findIndex((s) => s.id === msg.sensor.id);
+        const onlyValue = i !== -1 && onlyValueDiffers(sensors[i], msg.sensor);
+        upsert(msg.sensor);
+        if (onlyValue) updateCardValue(msg.sensor.id, msg.sensor.value);
+        else render();
+      }
+      break;
     case "sensor_deleted":
       sensors = sensors.filter((s) => s.id !== msg.sensor_id);
-      render();
+      removeCard(msg.sensor_id);
+      if (sensors.length === 0) render(); // reveal the empty state
       break;
     case "mqtt_status":
       setPill(msg.status);
