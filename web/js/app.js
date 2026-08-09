@@ -1,17 +1,19 @@
-// Sensor Simulator — dashboard client (plan Todos 8 + 9).
+// Sensor Simulator — dashboard client (plan Todos 8-10).
 //
 // WebSocket client: snapshot-on-connect plus broadcast deltas. Card rendering
 // lives in widgets.js (renderCard / updateCardValue / removeCard); this module
 // owns the socket, the in-memory state and the event dispatch. Value changes —
 // sensor_state echoes and value-only sensor_updated broadcasts — patch the
 // live card in place; the grid is never re-rendered for a value change. Toasts
-// + modals are stubs (Todo 10 fills them out).
+// (queue, kinds, auto-dismiss) live here; the config-form modals (Add/Edit
+// Sensor, MQTT settings, Delete confirm) live in forms.js.
 //
 // Server -> client: snapshot, sensor_state, sensor_added, sensor_updated,
 //   sensor_deleted, mqtt_status, publish_ack, publish_failure, ping.
 // Client -> server: { type: "set_value", sensor_id, value, request_id }.
 
 import { renderCard, updateCardValue, removeCard, setSendValue } from "./widgets.js";
+import { openAddSensor, openEditSensor, openMqttSettings, openDeleteConfirm, setToast } from "./forms.js";
 
 const PILL = document.getElementById("mqtt-status");
 const GRID = document.getElementById("sensor-grid");
@@ -42,19 +44,47 @@ function setPill(status) {
         : "bg-surface-2 text-muted");
 }
 
-// Minimal toast; Todo 10 fills this out (queues, kinds, timers).
-function showToast(message, kind = "error") {
-  const el = document.createElement("div");
-  el.className =
-    "pointer-events-auto rounded-lg border bg-surface px-4 py-3 text-sm " +
-    (kind === "error"
-      ? "border-err/40 text-err"
-      : kind === "success"
-        ? "border-ok/40 text-ok"
-        : "border-line text-ink");
-  el.textContent = message;
-  TOASTS.appendChild(el);
-  setTimeout(() => el.remove(), 5000);
+const TOAST_LIMIT = 4;
+const toastQueue = [];
+const toastTimers = new Map();
+const TOAST_KIND_CLASS = {
+  error: "border-err/40 text-err",
+  success: "border-ok/40 text-ok",
+  info: "border-line text-ink",
+};
+let toastSeq = 0;
+
+function showToast(message, kind = "info") {
+  toastQueue.push({ id: ++toastSeq, message, kind });
+  pumpToasts();
+}
+
+function pumpToasts() {
+  while (toastQueue.length > 0 && TOASTS.childElementCount < TOAST_LIMIT) {
+    const next = toastQueue.shift();
+    const el = document.createElement("div");
+    el.className =
+      "pointer-events-auto cursor-pointer rounded-lg border bg-surface px-4 py-3 text-sm shadow-lg " +
+      (TOAST_KIND_CLASS[next.kind] ?? TOAST_KIND_CLASS.info);
+    el.setAttribute("role", next.kind === "error" ? "alert" : "status");
+    el.textContent = next.message;
+    el.title = "Dismiss";
+    el.addEventListener("click", () => {
+      clearTimeout(toastTimers.get(next.id));
+      toastTimers.delete(next.id);
+      el.remove();
+      pumpToasts();
+    });
+    TOASTS.appendChild(el);
+    toastTimers.set(
+      next.id,
+      setTimeout(() => {
+        toastTimers.delete(next.id);
+        el.remove();
+        pumpToasts();
+      }, 5000)
+    );
+  }
 }
 
 //: Send a set_value command over the socket; widgets call this via setSendValue.
@@ -70,6 +100,7 @@ function sendSetValue(sensorId, value) {
   );
 }
 setSendValue(sendSetValue);
+setToast(showToast);
 
 function render() {
   const isEmpty = sensors.length === 0;
@@ -181,3 +212,17 @@ function connect() {
 }
 
 connect();
+
+GRID.addEventListener("click", (event) => {
+  const actionBtn = event.target.closest("[data-action]");
+  const card = actionBtn?.closest("[data-sensor-id]");
+  if (!actionBtn || !card) return;
+  const sensor = sensors.find((s) => s.id === card.dataset.sensorId);
+  if (!sensor) return;
+  if (actionBtn.dataset.action === "edit") openEditSensor(sensor);
+  else if (actionBtn.dataset.action === "delete") openDeleteConfirm(sensor);
+});
+
+document.getElementById("add-sensor-btn")?.addEventListener("click", openAddSensor);
+document.getElementById("mqtt-settings-btn")?.addEventListener("click", openMqttSettings);
+document.getElementById("empty-state-add-btn")?.addEventListener("click", openAddSensor);
