@@ -112,6 +112,37 @@ def _store_delta_watcher(
     return watcher
 
 
+def _broker_delta_watcher(
+    mqtt: _DeferredMQTT, initial: AppConfig
+) -> Callable[[AppConfig], Awaitable[None]]:
+    """Return an async store watcher that reconfigures MQTT on broker change.
+
+    The engine deliberately ignores broker changes, so this is the only place
+    a ``config.yaml`` / UI broker edit reaches the live client: when the new
+    broker differs from the previously seen one, the running MQTT manager is
+    stopped and rebuilt against the new host/port/credentials.
+    """
+
+    previous = initial.broker.model_dump()
+
+    async def watcher(config: AppConfig) -> None:
+        nonlocal previous
+        current = config.broker.model_dump()
+        if current == previous:
+            return
+        previous = current
+        await mqtt.reconfigure(
+            config.broker.host,
+            config.broker.port,
+            username=config.broker.username,
+            password=config.broker.password,
+            tls=config.broker.tls,
+            ca_cert=config.broker.ca_cert,
+        )
+
+    return watcher
+
+
 class _DeferredMQTT:
     """Loop-safe stand-in for :class:`MQTTManager` built before the loop runs.
 
@@ -150,6 +181,32 @@ class _DeferredMQTT:
                 self._mqtt.subscribe(callback)
             self._subscribers = []
         return self._mqtt
+
+    async def reconfigure(
+        self,
+        hostname: str,
+        port: int,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+        tls: bool = False,
+        ca_cert: str | None = None,
+    ) -> None:
+        """Point the live client at a new broker; effective immediately.
+
+        When the real manager has not been built yet (broker saved before the
+        loop started), just update the stored args so ``_ensure`` builds the
+        client with the new broker on first use.
+        """
+        self._args = (hostname, port)
+        self._kwargs = {
+            "username": username,
+            "password": password,
+            "tls": tls,
+            "ca_cert": ca_cert,
+        }
+        if self._mqtt is not None:
+            await self._mqtt.reconfigure(*self._args, **self._kwargs)
 
     @property
     def status(self) -> str:
@@ -196,6 +253,7 @@ def create_app(
         hub = Hub()
     engine = SimulationEngine(store, mqtt, on_event=_engine_event_sink(hub))
     store.subscribe(_store_delta_watcher(hub, store.config))
+    store.subscribe(_broker_delta_watcher(mqtt, store.config))
     mqtt.subscribe(_mqtt_status_callback(hub))
 
     @asynccontextmanager

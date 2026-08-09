@@ -106,6 +106,37 @@ class MQTTManager:
             await asyncio.gather(task, return_exceptions=True)
         self._set_status("disconnected")
 
+    async def reconfigure(
+        self,
+        hostname: str,
+        port: int = 1883,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+        tls: bool = False,
+        ca_cert: str | None = None,
+    ) -> None:
+        """Stop the current connection and reconnect with new broker parameters.
+
+        Subscribers are preserved across the switch. The status sequence
+        emitted is ``"disconnected"`` (old client torn down) followed by
+        ``"connected"`` or ``"reconnecting"`` depending on the new broker.
+        """
+        await self.stop()
+        client_kwargs: dict[str, object] = {
+            "username": username,
+            "password": password,
+        }
+        if tls:
+            client_kwargs["tls_context"] = (
+                ssl.create_default_context(cafile=ca_cert)
+                if ca_cert is not None
+                else ssl.create_default_context()
+            )
+        self._client = aiomqtt.Client(hostname, port, **client_kwargs)
+        self._backoff = _BASE_BACKOFF
+        self.start()
+
     async def publish(
         self, topic: str, payload_str: str, qos: int = 0, retain: bool = False
     ) -> None:
