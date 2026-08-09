@@ -75,6 +75,34 @@ def create_router(store: ConfigStore, mqtt: MQTTManager) -> APIRouter:
         await store.add_sensor(sensor)
         return sensor.model_dump(mode="json")
 
+    #: Registered before /sensors/{sensor_id} so "order" is never parsed as an
+    #: id path param (Starlette matches routes in registration order).
+    @router.put("/sensors/order")
+    async def reorder_sensors(body: dict[str, Any]) -> list[dict[str, Any]]:
+        raw_ids = body.get("ids")
+        if not isinstance(raw_ids, list):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail='body must include "ids": a list of sensor UUIDv4s',
+            )
+        try:
+            ids = [uuid.UUID(str(sensor_id)) for sensor_id in raw_ids]
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"invalid sensor id: {exc}",
+            ) from exc
+        for sensor_id in ids:
+            _require_uuid4(sensor_id)
+        try:
+            await store.reorder_sensors(ids)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        return [sensor.model_dump(mode="json") for sensor in store.config.sensors]
+
     @router.get("/sensors/{sensor_id}")
     async def get_sensor(sensor_id: uuid.UUID) -> dict[str, Any]:
         _require_uuid4(sensor_id)

@@ -31,3 +31,28 @@
   /* radii */
   --radius-card: 0.75rem;
 }
+
+/* Vertical slider (sensor orientation = "vertical"): min at bottom, max at
+   top. widgets.js wraps it in a flex column with the max label above and the
+   min label below; this rule rotates the track 90deg so the input's min end
+   lands at the visual bottom (writing-mode is silently ignored for range
+   inputs on macOS Chrome/Safari). Firefox is the exception: a CSS transform
+   on a native range input breaks thumb dragging there (the thumb stops
+   following the rotated track), and Firefox is also the one engine that
+   renders range inputs vertically via writing-mode — so it gets its native
+   vertical layout via the @supports override below. */
+input[type="range"].slider-vertical {
+  width: 10rem;
+  transform: rotate(-90deg);
+  cursor: pointer;
+}
+
+@supports (-moz-appearance: none) {
+  input[type="range"].slider-vertical {
+    width: auto;
+    height: 10rem;
+    transform: none;
+    writing-mode: vertical-lr;
+    direction: rtl;
+  }
+}

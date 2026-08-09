@@ -7,6 +7,17 @@
 
 const TYPE_LABEL = { slider: "Slider", switch: "Switch", byte: "Byte" };
 
+//: 6-dot grip icon (2 columns x 3 rows) for the drag-reorder handle. Inline
+//: SVG so no external icon library is needed; fill follows currentColor.
+const GRIP_SVG =
+  '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" ' +
+  'aria-hidden="true"><circle cx="5" cy="3" r="1.2"></circle>' +
+  '<circle cx="11" cy="3" r="1.2"></circle>' +
+  '<circle cx="5" cy="8" r="1.2"></circle>' +
+  '<circle cx="11" cy="8" r="1.2"></circle>' +
+  '<circle cx="5" cy="13" r="1.2"></circle>' +
+  '<circle cx="11" cy="13" r="1.2"></circle></svg>';
+
 const STAMP_EMPTY = "not published yet";
 
 //: WS sender registered by app.js (which owns the socket).
@@ -34,7 +45,9 @@ function byId(sensorId) {
 }
 
 function formatSlider(value, step) {
-  const decimals = String(step).split(".")[1]?.length ?? 0;
+  const stepDecimals = String(step).split(".")[1]?.length ?? 0;
+  const valueDecimals = (String(value).split(".")[1] || "").length;
+  const decimals = Math.max(stepDecimals, valueDecimals);
   return Number(value).toFixed(decimals).replace(/\.?0+$/, "");
 }
 
@@ -87,11 +100,24 @@ function sliderHtml(sensor, enabled) {
   const max = Number(sensor.max);
   const step = sensor.step ?? 1;
   if (!enabled) return disabledNote("Slider");
-  return (
-    '<div class="mt-4"><input type="range" data-role="slider" min="' + min +
+  const vertical = sensor.orientation === "vertical";
+  const range =
+    '<input type="range" data-role="slider" min="' + min +
     '" max="' + max + '" step="' + step + '" value="' + (sensor.value ?? min) +
-    '" aria-label="' + escapeHtml(sensor.name) + ' value" ' +
-    'class="w-full cursor-pointer accent-accent" /><div class="mt-1 flex ' +
+    '" aria-label="' + escapeHtml(sensor.name) + ' value" class="' +
+    (vertical ? "slider-vertical accent-accent" : "w-full cursor-pointer accent-accent") +
+    '" />';
+  if (vertical) {
+    return (
+      '<div class="mt-4"><div class="flex flex-col items-center gap-2">' +
+      '<span class="text-[10px] tabular-nums text-faint">' + max + '</span>' +
+      '<div class="flex h-40 w-8 items-center justify-center">' + range + '</div>' +
+      '<span class="text-[10px] tabular-nums text-faint">' + min + '</span>' +
+      '</div></div>'
+    );
+  }
+  return (
+    '<div class="mt-4">' + range + '<div class="mt-1 flex ' +
     'justify-between text-[10px] tabular-nums text-faint"><span>' + min +
     '</span><span>' + max + '</span></div></div>'
   );
@@ -111,19 +137,29 @@ function switchHtml(sensor, enabled) {
 }
 
 //: 8 bit chips MSB-first (leftmost = bit 7); clicks XOR via dataset.value.
+//: Labels (from the container's persisted dataset.labels, MSB-first) render
+//: under each chip; empty labels render &nbsp; so all 8 columns stay aligned.
 function renderChips(container, value) {
   const n = Number(value) & 0xff;
   container.dataset.value = String(n);
+  let labels = [];
+  try { labels = JSON.parse(container.dataset.labels || "[]"); } catch { labels = []; }
+  if (!Array.isArray(labels)) labels = [];
   container.innerHTML = Array.from({ length: 8 }, (_, i) => {
     const bit = 7 - i;
     const on = (n >> bit) & 1;
+    const label = labels[i] != null ? String(labels[i]) : "";
     return (
+      '<span class="flex flex-col items-center gap-1">' +
       '<button type="button" data-bit="' + bit + '" aria-label="bit ' + bit +
       '" title="bit ' + bit + ' = ' + 2 ** bit + '" class="h-8 w-7 shrink-0 rounded ' +
       'font-mono text-xs font-semibold transition-colors focus-visible:outline-none ' +
       'focus-visible:ring-2 focus-visible:ring-accent/60 ' +
       (on ? "bg-accent text-bg" : "bg-surface-2 text-muted hover:bg-line") + '">' +
-      (on ? "1" : "0") + '</button>'
+      (on ? "1" : "0") + '</button>' +
+      '<span class="max-w-8 truncate text-[9px] leading-tight text-muted" title="' +
+      escapeHtml(label) + '">' + (label ? escapeHtml(label) : "&nbsp;") + '</span>' +
+      '</span>'
     );
   }).join("");
 }
@@ -176,6 +212,11 @@ export function renderCard(sensor) {
     (TYPE_LABEL[sensor.type] ?? type) + '</span></div>' +
     '<p class="mt-1 truncate font-mono text-xs text-faint">' + topic + '</p></div>' +
     '<div class="flex shrink-0 items-center gap-1">' +
+    '<button type="button" data-role="drag-handle" ' +
+    'aria-label="Drag to reorder ' + name + '" title="Drag to reorder" ' +
+    'class="cursor-grab rounded px-1 py-1 text-muted transition-colors ' +
+    'hover:text-ink focus-visible:outline-none focus-visible:ring-2 ' +
+    'focus-visible:ring-accent/60">' + GRIP_SVG + '</button>' +
     '<button type="button" data-action="edit" aria-label="Edit ' + name +
     '" title="Edit (wired in Todo 10)" class="rounded border border-line px-2 py-1 ' +
     'text-xs text-muted transition-colors hover:border-accent-soft hover:text-ink">' +
@@ -198,7 +239,11 @@ export function renderCard(sensor) {
     '</footer>';
 
   const bits = card.querySelector('[data-role="bits"]');
-  if (bits) renderChips(bits, sensor.value ?? 0);
+  if (bits) {
+    //: Persist bit labels on the container so state-echo re-renders keep them.
+    bits.dataset.labels = JSON.stringify(sensor.bit_labels ?? []);
+    renderChips(bits, sensor.value ?? 0);
+  }
   wire(card, sensor);
   return card;
 }

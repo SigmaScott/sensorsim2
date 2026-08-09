@@ -114,6 +114,54 @@ async def test_set_sensor_value_persists_current_value(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# sensor ordering
+# ---------------------------------------------------------------------------
+
+
+async def test_reorder_sensors_persists_new_order(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    store = ConfigStore(path)
+    a = slider(name="A", topic="a/x")
+    b = slider(name="B", topic="b/x")
+    c = slider(name="C", topic="c/x")
+    for sensor in (a, b, c):
+        await store.add_sensor(sensor)
+
+    await store.reorder_sensors([c.id, a.id, b.id])
+
+    reloaded = load_config(path)
+    assert reloaded == store.config
+    assert [s.id for s in reloaded.sensors] == [c.id, a.id, b.id]
+
+
+async def test_reorder_sensors_requires_exact_permutation(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    store = ConfigStore(path)
+    notifications = subscribe_queue(store)
+    a = slider(name="A", topic="a/x")
+    b = slider(name="B", topic="b/x")
+    c = slider(name="C", topic="c/x")
+    for sensor in (a, b, c):
+        await store.add_sensor(sensor)
+        await next_config(notifications)  # drain add notifications
+    bad_sets = [
+        [a.id, b.id],                      # missing one
+        [a.id, b.id, c.id, uuid.uuid4()],  # extra unknown
+        [a.id, a.id, b.id],                # duplicate, missing one
+        [uuid.uuid4(), b.id, c.id],        # unknown instead of a
+        [],                                # empty
+    ]
+
+    for ids in bad_sets:
+        with pytest.raises(ValueError):
+            await store.reorder_sensors(ids)
+
+    assert notifications.empty()  # no partial state reached subscribers
+    reloaded = load_config(path)
+    assert [s.id for s in reloaded.sensors] == [a.id, b.id, c.id]  # unchanged
+
+
+# ---------------------------------------------------------------------------
 # change notifications
 # ---------------------------------------------------------------------------
 

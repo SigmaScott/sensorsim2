@@ -164,6 +164,20 @@ def test_switch_defaults() -> None:
 def test_byte_defaults() -> None:
     s = ByteConfig(name="b", topic="a/b")
     assert s.value == 0
+    assert s.bit_labels == [""] * 8
+
+
+def test_slider_orientation_defaults_to_horizontal() -> None:
+    s = SliderConfig(name="b", topic="a/b", min=0, max=10)
+    assert s.orientation == "horizontal"
+
+
+def test_byte_bit_labels_accepted_and_roundtripped() -> None:
+    labels = ["door", "window", "", "", "", "", "", "alarm"]
+    cfg = AppConfig.model_validate(
+        {"sensors": [{"type": "byte", "name": "b", "topic": "x", "bit_labels": labels}]}
+    )
+    assert cfg.sensors[0].bit_labels == labels
 
 
 def test_broker_defaults() -> None:
@@ -212,6 +226,15 @@ def test_broker_defaults() -> None:
             "topic": "x",
             "min": 1,
         },
+        slider(min=0, max=10, orientation="diagonal"),  # orientation must be horizontal|vertical
+        {  # bit_labels must be exactly 8 entries
+            "type": "byte",
+            "name": "b",
+            "topic": "x",
+            "bit_labels": ["a"] * 7,
+        },
+        slider(min=0, max=14.4, step=1.0, value=12.5),  # 12.5 not on 1.0 step grid
+        slider(min=0, max=10, step=1.0, value=3.3),  # decimal not on integer step grid
     ],
     ids=[
         "min_gte_max",
@@ -234,11 +257,23 @@ def test_broker_defaults() -> None:
         "byte_below_0",
         "switch_value_not_on_off",
         "byte_extra_field",
+        "slider_bad_orientation",
+        "byte_wrong_bit_labels_length",
+        "slider_value_off_grid",
+        "slider_value_off_grid_int_step",
     ],
 )
 def test_validator_rejections(sensor_dict: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         AppConfig.model_validate({"broker": {}, "sensors": [sensor_dict]})
+
+
+def test_slider_decimal_value_on_grid_accepted() -> None:
+    cfg = AppConfig.model_validate(
+        {"sensors": [slider(min=0, max=14.4, step=0.5, value=12.5)]}
+    )
+    assert cfg.sensors[0].value == 12.5
+    assert cfg.sensors[0].step == 0.5
 
 
 def test_interval_error_message_names_0_1() -> None:

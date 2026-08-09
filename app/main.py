@@ -107,6 +107,14 @@ def _store_delta_watcher(
                 )
         for sensor_id in previous.keys() - current.keys():
             await hub.broadcast({"type": "sensor_deleted", "sensor_id": str(sensor_id)})
+        order_changed = list(previous) != list(current)
+        if order_changed:
+            await hub.broadcast(
+                {
+                    "type": "sensors_reordered",
+                    "ids": [str(sensor_id) for sensor_id in current],
+                }
+            )
         previous = current
 
     return watcher

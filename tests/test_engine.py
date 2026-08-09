@@ -131,8 +131,8 @@ async def wait_for_publishes(
         (slider(payload_mode="template", template='{"v":{{value}}}'), '{"v":22.4}'),
         (switch(), "ON"),
         (switch(payload_mode="template", template="state={{value}}"), "state=ON"),
-        (byte(), "11001100"),
-        (byte(payload_mode="template", template="0b{{value}}"), "0b11001100"),
+        (byte(), "204"),
+        (byte(payload_mode="template", template="0b{{value}}"), "0b204"),
     ],
 )
 def test_build_payload(sensor: SensorConfig, expected: str) -> None:

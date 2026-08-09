@@ -216,6 +216,56 @@ def test_broker_get_and_put(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# sensor ordering
+# ---------------------------------------------------------------------------
+
+
+def test_reorder_sensors_returns_200_and_persists(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+
+    with client:
+        a = client.post("/api/sensors", json=slider(name="A", topic="a/x")).json()
+        b = client.post("/api/sensors", json=slider(name="B", topic="b/x")).json()
+        c = client.post("/api/sensors", json=slider(name="C", topic="c/x")).json()
+
+        resp = client.put("/api/sensors/order", json={"ids": [c["id"], a["id"], b["id"]]})
+        assert resp.status_code == 200
+        assert [s["id"] for s in resp.json()] == [c["id"], a["id"], b["id"]]
+
+        reloaded = load_config(tmp_path / "config.yaml")
+        assert [s.id for s in reloaded.sensors] == [
+            uuid.UUID(c["id"]),
+            uuid.UUID(a["id"]),
+            uuid.UUID(b["id"]),
+        ]
+
+        listed = client.get("/api/sensors")
+        assert [s["id"] for s in listed.json()] == [c["id"], a["id"], b["id"]]
+
+
+def test_reorder_sensors_bad_ids_returns_422(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+
+    with client:
+        a = client.post("/api/sensors", json=slider()).json()
+        b = client.post("/api/sensors", json=slider()).json()
+        bad_bodies = [
+            {"ids": [a["id"]]},                 # missing one
+            {"ids": [a["id"], a["id"]]},        # duplicate
+            {"ids": [a["id"], "not-a-uuid"]},   # malformed
+            {"ids": [a["id"], str(uuid.uuid4())]},  # unknown
+            {"ids": "nope"},                    # not a list
+            {},                                 # missing key
+        ]
+
+        for body in bad_bodies:
+            assert client.put("/api/sensors/order", json=body).status_code == 422
+
+        listed = client.get("/api/sensors").json()
+        assert [s["id"] for s in listed] == [a["id"], b["id"]]  # order unchanged
+
+
+# ---------------------------------------------------------------------------
 # state snapshot
 # ---------------------------------------------------------------------------
 
@@ -291,7 +341,7 @@ def test_publish_payloads_per_sensor_type_and_template(tmp_path: Path) -> None:
         expected = {
             "slider": ("room/temp", "22.4"),
             "switch": ("lab/power", "ON"),
-            "byte": ("lab/flags", "11001100"),
+            "byte": ("lab/flags", "204"),
             "template": ("lab/templated", '{"temp": 22.5, "unit": "C"}'),
         }
         for kind, (topic, payload) in expected.items():

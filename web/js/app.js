@@ -9,7 +9,8 @@
 // Sensor, MQTT settings, Delete confirm) live in forms.js.
 //
 // Server -> client: snapshot, sensor_state, sensor_added, sensor_updated,
-//   sensor_deleted, mqtt_status, publish_ack, publish_failure, ping.
+//   sensor_deleted, sensors_reordered, mqtt_status, publish_ack,
+//   publish_failure, ping.
 // Client -> server: { type: "set_value", sensor_id, value, request_id }.
 
 import { renderCard, updateCardValue, removeCard, setSendValue } from "./widgets.js";
@@ -166,6 +167,14 @@ function handleMessage(msg) {
       removeCard(msg.sensor_id);
       if (sensors.length === 0) render(); // reveal the empty state
       break;
+    case "sensors_reordered": {
+      //: Another tab (or this one's own PUT echo) persisted a new order —
+      //: re-sort the array to match and rebuild the grid.
+      const ids = Array.isArray(msg.ids) ? msg.ids : [];
+      sensors.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      render();
+      break;
+    }
     case "mqtt_status":
       setPill(msg.status);
       break;
@@ -221,6 +230,86 @@ GRID.addEventListener("click", (event) => {
   if (!sensor) return;
   if (actionBtn.dataset.action === "edit") openEditSensor(sensor);
   else if (actionBtn.dataset.action === "delete") openDeleteConfirm(sensor);
+});
+
+//: Drag-to-reorder via manual pointer tracking (HTML5 DnD fights the
+//: interactive widgets inside cards and behaves inconsistently across
+//: engines). A press arms a drag; past DRAG_THRESHOLD px it engages and
+//: live-reorders with insertBefore (render() is never called mid-drag);
+//: the new order is persisted on mouseup. Interactive controls inside a
+//: card keep their normal behavior.
+const DRAG_THRESHOLD = 5;
+let drag = null;
+
+function cardFrom(element) {
+  return element?.closest("[data-sensor-id]");
+}
+
+GRID.addEventListener("mousedown", (event) => {
+  if (event.button !== 0) return;
+  const card = cardFrom(event.target);
+  if (!card) return;
+  const handle = event.target.closest('[data-role="drag-handle"]');
+  const interactive = event.target.closest("button, input, select, textarea, a");
+  if (!handle && interactive) return;
+  event.preventDefault();
+  drag = {
+    id: card.dataset.sensorId,
+    startX: event.clientX,
+    startY: event.clientY,
+    active: false,
+  };
+});
+
+document.addEventListener("mousemove", (event) => {
+  if (!drag) return;
+  if (!drag.active) {
+    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) {
+      return;
+    }
+    drag.active = true;
+    const card = GRID.querySelector('[data-sensor-id="' + CSS.escape(drag.id) + '"]');
+    card?.classList.add("opacity-40", "border-accent-soft");
+    document.body.classList.add("select-none", "cursor-grabbing");
+  }
+  const draggedCard = GRID.querySelector('[data-sensor-id="' + CSS.escape(drag.id) + '"]');
+  const target = cardFrom(document.elementFromPoint(event.clientX, event.clientY));
+  if (!target || !draggedCard || target === draggedCard) return;
+  const rect = target.getBoundingClientRect();
+  const before = event.clientY < rect.top + rect.height / 2;
+  const at = before ? target : target.nextSibling;
+  if (at === draggedCard || (before && target.previousSibling === draggedCard)) {
+    return; // no-op: dragged card already in that slot
+  }
+  GRID.insertBefore(draggedCard, at);
+});
+
+document.addEventListener("mouseup", () => {
+  if (!drag) return;
+  const wasActive = drag.active;
+  const draggedCard = GRID.querySelector('[data-sensor-id="' + CSS.escape(drag.id) + '"]');
+  draggedCard?.classList.remove("opacity-40", "border-accent-soft");
+  document.body.classList.remove("select-none", "cursor-grabbing");
+  const movedId = drag.id;
+  drag = null;
+  if (!wasActive) return; // a plain click — nothing to persist
+  const ids = [...GRID.querySelectorAll("[data-sensor-id]")]
+    .map((card) => card.dataset.sensorId);
+  fetch("/api/sensors/order", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      sensors.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      render();
+      showToast("Sensor order saved", "success");
+    })
+    .catch(() => {
+      showToast("Failed to save order", "error");
+      render(); // restore the server order
+    });
 });
 
 document.getElementById("add-sensor-btn")?.addEventListener("click", openAddSensor);

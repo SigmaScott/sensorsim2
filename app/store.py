@@ -120,6 +120,29 @@ class ConfigStore:
         self._notify(new)
         return new
 
+    async def reorder_sensors(self, ids: list[uuid.UUID]) -> AppConfig:
+        """Reorder sensors to match ``ids`` (a permutation of all ids) and persist.
+
+        ``ids`` must contain every current sensor id exactly once. Any other
+        shape — missing, unknown, duplicated, or extra ids — raises
+        :class:`ValueError` (mapped to 422 by the API layer) and changes
+        nothing on disk or in memory.
+        """
+        async with self._lock:
+            current_ids = [sensor.id for sensor in self._config.sensors]
+            if len(ids) != len(current_ids) or set(ids) != set(current_ids):
+                raise ValueError(
+                    f"ids must contain every sensor id exactly once "
+                    f"(expected {len(current_ids)} ids)"
+                )
+            by_id = {sensor.id: sensor for sensor in self._config.sensors}
+            new = self._config.model_copy(
+                update={"sensors": [by_id[sensor_id] for sensor_id in ids]}
+            )
+            self._persist_and_swap(new)
+        self._notify(new)
+        return new
+
     async def set_broker(self, patch: dict[str, Any]) -> AppConfig:
         """Apply ``patch`` to the broker config and persist."""
         async with self._lock:

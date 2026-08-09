@@ -83,6 +83,7 @@ class SliderConfig(_SensorBase):
     max: float
     step: float = Field(default=1.0, gt=0)
     unit: str | None = None  # display-only, never in the payload
+    orientation: Literal["horizontal", "vertical"] = "horizontal"
     value: float | None = None  # persisted current value; defaults to min
 
     @model_validator(mode="after")
@@ -95,6 +96,17 @@ class SliderConfig(_SensorBase):
             raise ValueError(
                 f"slider value {self.value} must be between min {self.min} and max {self.max}"
             )
+        else:
+            #: The value must lie on the step grid (min + n*step); otherwise the
+            #: range input and JS display silently round it (e.g. 12.5 with
+            #: step 1.0 renders as 13). Reject loudly instead of corrupting.
+            steps = (Decimal(str(self.value)) - Decimal(str(self.min))) / Decimal(str(self.step))
+            if steps != steps.to_integral_value():
+                raise ValueError(
+                    f"slider value {self.value} is not on the step grid "
+                    f"(min {self.min} + n*{self.step}); set step to a value that "
+                    f"divides the offset, e.g. 0.5 for decimal values"
+                )
         return self
 
 
@@ -119,10 +131,15 @@ class SwitchConfig(_SensorBase):
 
 
 class ByteConfig(_SensorBase):
-    """8-bit sensor: value int 0-255, payload is an 8-char binary string MSB first."""
+    """8-bit sensor: value int 0-255, payload is the decimal string of the value.
+
+    ``bit_labels`` holds one optional display label per bit, MSB first —
+    index 0 is bit 7, index 7 is bit 0. Purely cosmetic (never in the payload).
+    """
 
     type: Literal["byte"] = "byte"
     value: int = Field(default=0, ge=0, le=255)
+    bit_labels: list[str] = Field(default_factory=lambda: [""] * 8, min_length=8, max_length=8)
 
 
 SensorConfig = Annotated[

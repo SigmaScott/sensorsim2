@@ -57,9 +57,8 @@ def build_payload(sensor: SensorConfig) -> str:
     """Render the wire payload for a sensor per the locked payload rules.
 
     slider -> ``format_value(value, step)``; switch -> the raw value string;
-    byte -> an 8-char MSB-first binary string of ``int(value)``. In template
-    mode the plain payload is substituted into ``template``'s ``{{value}}``
-    placeholder.
+    byte -> the decimal string of ``int(value)``. In template mode the plain
+    payload is substituted into ``template``'s ``{{value}}`` placeholder.
     """
     match sensor:
         case SliderConfig() as s:
@@ -68,7 +67,7 @@ def build_payload(sensor: SensorConfig) -> str:
         case SwitchConfig() as s:
             rendered = s.value if s.value is not None else s.on_payload
         case ByteConfig() as s:
-            rendered = f"{s.value:08b}"
+            rendered = str(s.value)
         case unreachable:
             assert_never(unreachable)
     if sensor.payload_mode == "template":

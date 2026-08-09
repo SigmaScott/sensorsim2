@@ -189,6 +189,20 @@ def test_sensor_deleted_delta_via_rest(tmp_path: Path) -> None:
             assert delta["sensor_id"] == created["id"]
 
 
+def test_sensor_reordered_delta_via_rest(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+
+    with client:
+        a = client.post("/api/sensors", json=slider(name="A", topic="a/x")).json()
+        b = client.post("/api/sensors", json=slider(name="B", topic="b/x")).json()
+        with client.websocket_connect("/ws") as websocket:
+            assert websocket.receive_json()["type"] == "snapshot"
+            resp = client.put("/api/sensors/order", json={"ids": [b["id"], a["id"]]})
+            assert resp.status_code == 200
+            delta = _wait_for(websocket, "sensors_reordered")
+            assert delta["ids"] == [b["id"], a["id"]]
+
+
 # ---------------------------------------------------------------------------
 # set_value command path
 # ---------------------------------------------------------------------------

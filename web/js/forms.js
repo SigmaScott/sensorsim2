@@ -140,12 +140,24 @@ function typeSelect(current) {
 
 function typeFieldsHtml(type, v) {
   if (type === "slider") {
-    return `<div class="grid grid-cols-2 gap-3">${field("Min", "min", `<input id="min" name="min" type="number" step="any" data-field="min" value="${v.min ?? 0}" class="${INPUT_CLS}" />`)}${field("Max", "max", `<input id="max" name="max" type="number" step="any" data-field="max" value="${v.max ?? 100}" class="${INPUT_CLS}" />`)}${field("Step", "step", `<input id="step" name="step" type="number" step="any" data-field="step" value="${v.step ?? 1}" class="${INPUT_CLS}" />`)}${field("Unit", "unit", `<input id="unit" name="unit" type="text" data-field="unit" value="${escapeHtml(v.unit ?? "")}" placeholder="e.g. °C" class="${INPUT_CLS}" />`)}</div>`;
+    const orientation = v.orientation ?? "horizontal";
+    return `<div class="grid grid-cols-2 gap-3">${field("Min", "min", `<input id="min" name="min" type="number" step="any" data-field="min" value="${v.min ?? 0}" class="${INPUT_CLS}" />`)}${field("Max", "max", `<input id="max" name="max" type="number" step="any" data-field="max" value="${v.max ?? 100}" class="${INPUT_CLS}" />`)}${field("Step", "step", `<input id="step" name="step" type="number" step="any" data-field="step" value="${v.step ?? 1}" class="${INPUT_CLS}" />`)}${field("Unit", "unit", `<input id="unit" name="unit" type="text" data-field="unit" value="${escapeHtml(v.unit ?? "")}" placeholder="e.g. °C" class="${INPUT_CLS}" />`)}</div>` +
+      field("Orientation", "orientation", `<select id="orientation" name="orientation" data-field="orientation" class="${INPUT_CLS}"><option value="horizontal"${orientation === "horizontal" ? " selected" : ""}>Horizontal</option><option value="vertical"${orientation === "vertical" ? " selected" : ""}>Vertical</option></select>`);
   }
   if (type === "switch") {
     return `<div class="grid grid-cols-2 gap-3">${field("On payload", "on-payload", `<input id="on-payload" name="on-payload" type="text" data-field="on-payload" value="${escapeHtml(v["on-payload"] ?? "1")}" class="${INPUT_CLS}" />`)}${field("Off payload", "off-payload", `<input id="off-payload" name="off-payload" type="text" data-field="off-payload" value="${escapeHtml(v["off-payload"] ?? "0")}" class="${INPUT_CLS}" />`)}</div>`;
   }
-  return `<p class="rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-xs text-faint">Byte sensors publish an 8-bit binary payload — no extra settings.</p>`;
+  if (type === "byte") {
+    const labels = v.bit_labels ?? [];
+    const bits = Array.from({ length: 8 }, (_, i) => {
+      const bit = 7 - i;
+      return field("Bit " + bit, "bit-label-" + bit,
+        `<input id="bit-label-${bit}" name="bit-label-${bit}" type="text" data-field="bit-label-${bit}" value="${escapeHtml(labels[i] ?? "")}" class="${INPUT_CLS}" />`);
+    }).join("");
+    return `<div class="grid grid-cols-2 gap-3">${bits}</div>` +
+      `<p class="rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-xs text-faint">Byte sensors publish the decimal value (0–255) of the 8 bits; the labels are display-only and never appear in the payload.</p>`;
+  }
+  return "";
 }
 
 function sensorModalHtml(mode, sensor) {
@@ -230,9 +242,21 @@ function buildSensorPayload(form, isEdit) {
     payload.step = Number(form.elements["step"].value);
     const unit = form.elements["unit"].value.trim();
     if (unit) payload.unit = unit;
+    payload.orientation = form.elements["orientation"].value;
   } else if (type === "switch") {
     payload.on_payload = form.elements["on-payload"].value.trim();
     payload.off_payload = form.elements["off-payload"].value.trim();
+  } else if (type === "byte") {
+    payload.bit_labels = [
+      form.elements["bit-label-7"].value.trim(),
+      form.elements["bit-label-6"].value.trim(),
+      form.elements["bit-label-5"].value.trim(),
+      form.elements["bit-label-4"].value.trim(),
+      form.elements["bit-label-3"].value.trim(),
+      form.elements["bit-label-2"].value.trim(),
+      form.elements["bit-label-1"].value.trim(),
+      form.elements["bit-label-0"].value.trim(),
+    ];
   }
   return payload;
 }
@@ -245,7 +269,9 @@ function wireSensorModal(panel, mode, sensor) {
   const submit = form.querySelector('[data-testid="submit-sensor"]');
   const snapshotTypeValues = () => {
     const out = {};
-    for (const name of ["min", "max", "step", "unit", "on-payload", "off-payload"]) {
+    for (const name of ["min", "max", "step", "unit", "on-payload", "off-payload",
+      "orientation", "bit-label-7", "bit-label-6", "bit-label-5", "bit-label-4",
+      "bit-label-3", "bit-label-2", "bit-label-1", "bit-label-0"]) {
       const el = form.elements[name];
       if (el) out[name] = el.value;
     }

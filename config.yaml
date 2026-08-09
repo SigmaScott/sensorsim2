@@ -6,6 +6,24 @@ broker:
   tls: false
   ca_cert: null
 sensors:
+- id: 502edf5c-efe1-4e7a-baf1-b2b07e3038f2
+  name: test
+  topic: 4099/sensors/test
+  interval: 20.0
+  payload_mode: number
+  template: null
+  enabled: true
+  type: byte
+  value: 191
+  bit_labels:
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  - light
+  - fan
 - id: d06c0727-9cea-46a4-aeaf-1e8cc00bba7b
   name: Battery Voltage
   topic: 40999/sensors/battery_voltage
@@ -18,20 +36,22 @@ sensors:
   max: 300.0
   step: 1.0
   unit: null
-  value: 300.0
-- id: 70ebd6a9-980c-4605-900a-f53e99f08176
-  name: Shack Temperature
-  topic: 40999/sensors/shack_temp
-  interval: 10.0
+  orientation: vertical
+  value: 265.0
+- id: 2d975615-36a4-4b0c-88a7-6e4137c02e81
+  name: Radio one Voltage
+  topic: 40999/sensors/radio1_voltage
+  interval: 15.0
   payload_mode: number
   template: null
   enabled: true
   type: slider
   min: 0.0
-  max: 100.0
-  step: 1.0
-  unit: null
-  value: 82.0
+  max: 14.4
+  step: 0.1
+  unit: Volts
+  orientation: vertical
+  value: 10.3
 - id: 8f27c680-9309-4801-aad2-d0274cdec4ce
   name: Humidity
   topic: 40999/sensors/humidity
@@ -44,4 +64,19 @@ sensors:
   max: 100.0
   step: 1.0
   unit: null
-  value: 37.0
+  orientation: vertical
+  value: 67.0
+- id: 70ebd6a9-980c-4605-900a-f53e99f08176
+  name: Shack Temperature
+  topic: 40999/sensors/shack_temp
+  interval: 10.0
+  payload_mode: number
+  template: null
+  enabled: true
+  type: slider
+  min: 0.0
+  max: 100.0
+  step: 1.0
+  unit: null
+  orientation: vertical
+  value: 71.0
